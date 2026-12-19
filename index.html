@@ -48,6 +48,7 @@ nav button[aria-selected=true]{background:var(--bg);color:var(--ink)}
     <div class="dev">
       <label>Έξοδος <select id="outDev"><option value="">Προεπιλογή συστήματος</option></select></label>
       <label>Είσοδος <select id="inDev"><option value="">Προεπιλογή συστήματος</option></select></label>
+      <button id="devAllow" style="min-height:36px;font-size:14px;background:#174a36;color:#eef6f1;border-color:#2f6b52">Εμφάνιση όλων των συσκευών</button>
     </div>
   </div>
   <div class="wrap"><nav role="tablist">
@@ -89,10 +90,15 @@ td input{width:100%;min-height:38px}
 .kpi div{border-top:2px solid var(--line);padding-top:6px}
 .kpi span{display:block;font-size:13px;color:var(--mute)}
 .kpi b{font-family:"Inter Tight";font-weight:500;font-size:26px}
+
+.take{border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:8px;display:grid;gap:8px}
+.take .files{display:grid;gap:6px}
+.take audio{height:36px;max-width:100%}
 canvas{width:100%;height:200px;display:block;border-radius:12px;background:#0a120e}
 @media(max-width:600px){table{font-size:13px}}
 </style>
 <main><div class="wrap">
+<p class="warn" id="mobileWarn" hidden style="background:light-dark(#fff4dc,#3a2c0c);border-radius:12px;padding:12px 14px;margin:0 0 18px">Η εφαρμογή δοκιμών προορίζεται για υπολογιστή με Chrome ή Edge. Σε κινητό ή tablet η επιλογή συσκευών ήχου και οι μετρήσεις δεν είναι αξιόπιστες.</p>
 
 <!-- GENERATOR -->
 <section role="tabpanel" id="tab-gen">
@@ -114,6 +120,8 @@ canvas{width:100%;height:200px;display:block;border-radius:12px;background:#0a12
       </div>
       <h3>Κανάλι εξόδου</h3>
       <span class="seg" id="chSeg"><button data-c="both" aria-pressed="true">Και τα δύο</button><button data-c="L" aria-pressed="false">Αριστερό</button><button data-c="R" aria-pressed="false">Δεξί</button></span>
+      <p class="warn" id="monoWarn" hidden>Η επιλεγμένη έξοδος είναι μονοφωνική, οπότε το αριστερό και το δεξί κανάλι ακούγονται μαζί. Διάλεξε έξοδο με δύο κανάλια.</p>
+      <p class="note">Η αλλαγή καναλιού ισχύει αμέσως, και όσο παίζει ο τόνος. Σε Bluetooth headset σε λειτουργία κλήσης η έξοδος είναι μονοφωνική.</p>
       <h3>Διάρκεια</h3>
       <span class="seg" id="durSeg"><button data-d="10" aria-pressed="true">10 s</button><button data-d="30" aria-pressed="false">30 s</button><button data-d="0" aria-pressed="false">Συνεχής</button></span>
       <div class="row" style="margin-top:18px">
@@ -149,7 +157,7 @@ canvas{width:100%;height:200px;display:block;border-radius:12px;background:#0a12
       <div class="dial">
         <span class="sub">Στάθμη (ημίτονο, ισοδύναμο κορυφής)</span>
         <span class="big" id="mDbfs">– dBFS</span>
-        <span class="sub" id="mDbv">– dBV · – V rms</span>
+        <span class="sub" id="mDbv">RMS – dBFS</span>
         <div class="bar"><i id="mBar"></i></div>
       </div>
       <div class="kpi" style="margin-top:14px">
@@ -162,20 +170,24 @@ canvas{width:100%;height:200px;display:block;border-radius:12px;background:#0a12
         <button class="primary" id="mStart">Έναρξη μετρητή</button>
         <button id="mStop" disabled>Διακοπή</button>
       </div>
-      <p class="note">Η είσοδος ανοίγει χωρίς ακύρωση ηχούς, καταστολή θορύβου ή αυτόματο κέρδος. Οι τιμές είναι μέσος όρος περίπου 0,34 δευτερολέπτων. Ένα ημίτονο στα −20 dBFS διαβάζεται −20 dBFS.</p>
+      <p class="note">Η είσοδος ανοίγει χωρίς ακύρωση ηχούς, καταστολή θορύβου ή αυτόματο κέρδος. Οι τιμές είναι μέσος όρος περίπου 0,34 δευτερολέπτων. Ένα ημίτονο στα −20 dBFS διαβάζεται −20 dBFS. Οι τιμές είναι ενδείξεις της κάρτας ήχου, οπότε το κέρδος εισόδου της μένει σταθερό σε όλη τη σειρά μετρήσεων.</p>
       <p class="warn" id="mWarn" hidden></p>
     </div>
 
-    <div class="box">
-      <h2>Βαθμονόμηση σε dBV</h2>
-      <p class="note" style="margin-top:0">Παίξε τον τόνο 400 Hz από τη γεννήτρια στην είσοδο της κάρτας, μέτρησε την τάση με πολύμετρο σε AC και γράψε την τιμή. Το κέρδος εισόδου της κάρτας δεν αλλάζει μετά.</p>
-      <div class="row" style="margin-top:12px">
-        <label class="f">Τάση πολυμέτρου (V rms)<input type="number" id="calV" step="0.001" min="0" placeholder="π.χ. 0,245"></label>
-        <button id="calSet" style="align-self:end">Βαθμονόμηση</button>
-        <button id="calClear" style="align-self:end">Καθαρισμός</button>
-      </div>
       <p class="note" id="calInfo">Χωρίς βαθμονόμηση: εμφανίζονται μόνο τιμές dBFS.</p>
     </div>
+  </div>
+
+  <div class="box">
+    <h2>Αναλυτής φάσματος</h2>
+    <canvas id="spec" style="height:260px" aria-label="Φάσμα της εισόδου από 20 Hz έως 20 kHz"></canvas>
+    <div class="row" style="margin-top:10px">
+      <label class="row" style="gap:8px"><input type="checkbox" id="spHold" style="width:22px;min-height:22px"> Κράτηση μεγίστων</label>
+      <button id="spFreeze">Πάγωμα</button>
+      <button id="spReset">Μηδενισμός μεγίστων</button>
+      <span class="mute" id="spInfo"></span>
+    </div>
+    <p class="note">Λογαριθμικός άξονας από 20 Hz έως 20 kHz. Η σκιασμένη ζώνη είναι το εύρος του Digital 220, 300 έως 3.400 Hz. Ο αναλυτής δείχνει την είσοδο του μετρητή, οπότε ξεκινά με το «Έναρξη μετρητή». Οι στάθμες του φάσματος είναι σχετικές και χρησιμεύουν για σύγκριση, ενώ η απόλυτη στάθμη διαβάζεται στον μετρητή.</p>
   </div>
 
   <div class="box">
@@ -200,7 +212,7 @@ canvas{width:100%;height:200px;display:block;border-radius:12px;background:#0a12
       <button id="capClear">Καθαρισμός πίνακα</button>
     </div>
     <div class="scroll"><table>
-      <thead><tr><th>Στάθμη (dBFS)</th><th>Έξοδος (dBFS)</th><th>Έξοδος (dBV)</th><th>Μεταβολή (dB)</th><th>THD+N (%)</th><th>Κατάσταση</th></tr></thead>
+      <thead><tr><th>Στάθμη (dBFS)</th><th>Έξοδος (dBFS κάρτας)</th><th>Μεταβολή (dB)</th><th>THD+N (%)</th><th>Κατάσταση</th></tr></thead>
       <tbody id="curve"></tbody>
     </table></div>
     <p class="note" id="curveVerdict">Στη γραμμική περιοχή η έξοδος ανεβαίνει 3 dB σε κάθε βήμα. Σημείο καθαρής λειτουργίας: το τελευταίο βήμα με THD+N κάτω από 1%.</p>
@@ -214,12 +226,13 @@ canvas{width:100%;height:200px;display:block;border-radius:12px;background:#0a12
       <h2>Πηγή</h2>
       <div class="row">
         <button class="primary" id="gMic">Μικρόφωνο</button>
-        <label class="row" style="gap:8px"><input type="checkbox" id="gMon" style="width:22px;min-height:22px"> Ακρόαση (μόνο με ακουστικά)</label>
+        <label class="row" style="gap:8px"><input type="checkbox" id="gMon" style="width:22px;min-height:22px"> Έξοδος του gate στην επιλεγμένη έξοδο</label>
       </div>
       <div class="row" style="margin-top:12px">
         <label class="f">Ηχογράφηση από αρχείο<input type="file" id="gFile" accept="audio/*"></label>
         <button id="gPlay" disabled style="align-self:end">Αναπαραγωγή</button>
       </div>
+      <p class="note">Για δοκιμή στον Digital 220: είσοδος το μικρόφωνο ή η κάρτα ήχου, έξοδος το dongle που τροφοδοτεί τον D220T, και ακρόαση από δέκτη D220R. Αν η έξοδος είναι ηχεία, άφησέ την κλειστή για να μη γίνει μικροφωνισμός.</p>
       <h3>Σύγκριση</h3>
       <span class="seg"><button id="gA" aria-pressed="false">Χωρίς gate</button><button id="gB" aria-pressed="true">Με gate</button></span>
       <h3>Καταγραφή δοκιμής</h3>
@@ -227,7 +240,9 @@ canvas{width:100%;height:200px;display:block;border-radius:12px;background:#0a12
         <button id="gRec">Ηχογράφηση πριν και μετά</button>
         <span class="mute" id="gRecInfo">Γράφει ταυτόχρονα το σήμα πριν και μετά το gate.</span>
       </div>
-      <div id="gTakes" class="row" style="margin-top:8px"></div>
+      <div id="gTakes" style="margin-top:10px"></div>
+      <button id="gDelAll" hidden style="margin-top:8px">Διαγραφή όλων</button>
+      <p class="note">Οι ηχογραφήσεις μένουν μόνο σε αυτή τη σελίδα και χάνονται με ανανέωση. Ό,τι θέλεις να κρατήσεις, κατέβασέ το με «Λήψη».</p>
     </div>
 
     <div class="box">

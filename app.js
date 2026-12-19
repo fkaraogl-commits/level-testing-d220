@@ -30,6 +30,9 @@ async function audio() {
     if (sink && ctx.setSinkId) { try { await ctx.setSinkId(sink); } catch (e) { status('Η έξοδος δεν άλλαξε: ' + e.message); } }
   }
   if (ctx.state !== 'running') await ctx.resume();
+  const d = ctx.destination;
+  if (d.maxChannelCount >= 2) { d.channelCount = 2; d.channelCountMode = 'explicit'; d.channelInterpretation = 'discrete'; }
+  $('monoWarn').hidden = d.maxChannelCount >= 2;
   return ctx;
 }
 async function listDevices() {
@@ -47,7 +50,13 @@ async function listDevices() {
   if (!('setSinkId' in AudioContext.prototype)) $('outDev').disabled = true;
 }
 listDevices(); navigator.mediaDevices?.addEventListener?.('devicechange', listDevices);
-$('outDev').onchange = async () => { if (ctx?.setSinkId) { try { await ctx.setSinkId($('outDev').value); status('Η έξοδος άλλαξε.'); } catch (e) { status('Η έξοδος δεν άλλαξε: ' + e.message); } } };
+$('devAllow').onclick = async () => {
+  try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach(t => t.stop()); await listDevices();
+    const n = $('inDev').options.length - 1, m = $('outDev').options.length - 1;
+    status('Βρέθηκαν ' + n + ' είσοδοι και ' + m + ' έξοδοι. Αν λείπει μια συσκευή USB, έλεγξε ότι είναι συνδεδεμένη και πάτα ξανά.');
+  } catch (e) { status('Δεν δόθηκε άδεια πρόσβασης: ' + e.message); }
+};
+$('outDev').onchange = async () => { if (ctx?.setSinkId) { try { await ctx.setSinkId($('outDev').value); await audio(); status('Η έξοδος άλλαξε.'); } catch (e) { status('Η έξοδος δεν άλλαξε: ' + e.message); } } };
 $('inDev').onchange = () => { if (meter.on) { meterStop(); meterStart(); } };
 async function getInput() {
   const id = $('inDev').value;
@@ -61,7 +70,13 @@ const gen = { f: 1000, lvl: -20, ch: 'both', dur: 10, osc: null, g: null, timer:
 const segPick = (seg, attr, fn) => seg.querySelectorAll('button').forEach(b => b.onclick = () => { seg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); fn(b.dataset[attr]); });
 segPick($('freqSeg'), 'f', v => { $('customWrap').hidden = v !== 'custom'; gen.f = v === 'custom' ? +$('fCustom').value : +v; retune(); });
 $('fCustom').oninput = () => { gen.f = Math.max(20, Math.min(20000, +$('fCustom').value || 1000)); retune(); };
-segPick($('chSeg'), 'c', v => { gen.ch = v; });
+segPick($('chSeg'), 'c', v => { gen.ch = v; route(); });
+function route() {
+  if (!gen.gL) return;
+  const t = ctx.currentTime;
+  gen.gL.gain.setTargetAtTime(gen.ch === 'R' ? 0 : 1, t, 0.005);
+  gen.gR.gain.setTargetAtTime(gen.ch === 'L' ? 0 : 1, t, 0.005);
+}
 segPick($('durSeg'), 'd', v => { gen.dur = +v; });
 function setLvl(v) { gen.lvl = +v; $('lvl').value = v; $('lvlTxt').textContent = num(gen.lvl, 0) + ' dBFS'; if (gen.g && !gen.step) gen.g.gain.setTargetAtTime(10 ** (gen.lvl / 20), ctx.currentTime, 0.01); }
 $('lvl').oninput = e => setLvl(e.target.value);
@@ -71,13 +86,13 @@ function retune() { if (gen.osc) gen.osc.frequency.setTargetAtTime(gen.f, ctx.cu
 function chain() {
   const osc = ctx.createOscillator(); osc.frequency.value = gen.f;
   const g = ctx.createGain(); g.gain.value = 0;
-  const m = ctx.createChannelMerger(2);
-  osc.connect(g);
-  if (gen.ch !== 'R') g.connect(m, 0, 0);
-  if (gen.ch !== 'L') g.connect(m, 0, 1);
+  const m = ctx.createChannelMerger(2), gL = ctx.createGain(), gR = ctx.createGain();
+  osc.connect(g); g.connect(gL); g.connect(gR);
+  gL.connect(m, 0, 0); gR.connect(m, 0, 1);
   m.connect(ctx.destination);
   osc.start();
-  gen.osc = osc; gen.g = g; gen.m = m;
+  gen.osc = osc; gen.g = g; gen.m = m; gen.gL = gL; gen.gR = gR;
+  route();
 }
 function genKill() {
   clearTimeout(gen.timer); cancelAnimationFrame(gen.raf);
@@ -85,7 +100,7 @@ function genKill() {
     const t = ctx.currentTime; gen.g.gain.cancelScheduledValues(t); gen.g.gain.setTargetAtTime(0, t, 0.01);
     const o = gen.osc, m = gen.m; setTimeout(() => { try { o.stop(); m.disconnect(); } catch (e) {} }, 120);
   }
-  gen.osc = gen.g = gen.step = null;
+  gen.osc = gen.g = gen.gL = gen.gR = gen.step = null;
   $('genPlay').disabled = $('stepPlay').disabled = false; $('genStop').disabled = $('stepStop').disabled = true;
   $('stepNow').textContent = '–'; $('stepInfo').textContent = 'Σε αναμονή'; $('stepProg').style.width = '0';
 }
@@ -132,9 +147,6 @@ $('stepPlay').onclick = async () => {
 
 // ---------- meter ----------
 const meter = { on: false, stream: null, an: null, buf: null, last: null, hist: [], timer: null };
-let calOff = store.get('calOff', null);
-function showCal() { $('calInfo').textContent = calOff == null ? 'Χωρίς βαθμονόμηση: εμφανίζονται μόνο τιμές dBFS.' : 'Βαθμονομημένο: 0 dBFS ημιτόνου αντιστοιχεί σε ' + num(calOff - 3.01, 2) + ' dBV.'; }
-showCal();
 
 function fft(re, im) {
   const n = re.length;
@@ -165,11 +177,10 @@ function analyse() {
   let fund = 0; for (let k = Math.max(lo, k0 - 8); k <= Math.min(hi, k0 + 8); k++) fund += P[k];
   const a = Math.sqrt(P[k0 - 1] || 0), b = Math.sqrt(P[k0]), c = Math.sqrt(P[k0 + 1] || 0), d = (a - c) / (2 * (a - 2 * b + c) || 1);
   const r = { t: performance.now(), dbfs: db(rms) + 3.01, dbrms: db(rms), pk: db(pk), thd: tot > 0 ? Math.sqrt(Math.max(0, tot - fund) / tot) * 100 : null, f0: (k0 + d) * sr / n };
-  r.dbv = calOff == null ? null : r.dbrms + calOff;
   if (r.dbfs < -75) { r.thd = null; r.f0 = null; }
   meter.last = r; meter.hist.push(r); while (meter.hist.length && r.t - meter.hist[0].t > 10000) meter.hist.shift();
   $('mDbfs').textContent = num(r.dbfs) + ' dBFS';
-  $('mDbv').textContent = r.dbv == null ? 'dBV: χωρίς βαθμονόμηση' : num(r.dbv) + ' dBV · ' + (10 ** (r.dbv / 20)).toFixed(4).replace('.', ',') + ' V rms';
+  $('mDbv').textContent = 'RMS ' + num(r.dbrms) + ' dBFS';
   $('mBar').style.width = Math.max(0, Math.min(100, (r.dbfs + 80) / 80 * 100)) + '%';
   $('mThd').textContent = r.thd == null ? '–' : num(r.thd, 2) + '%';
   $('mF0').textContent = r.f0 == null ? '–' : Math.round(r.f0) + ' Hz';
@@ -198,32 +209,68 @@ function meterStop() {
   meter.on = false; $('mStart').disabled = false; $('mStop').disabled = true;
 }
 $('mStart').onclick = meterStart; $('mStop').onclick = meterStop;
-$('calSet').onclick = () => {
-  const v = parseFloat(String($('calV').value).replace(',', '.'));
-  if (!meter.last || !(v > 0)) return status('Χρειάζεται τρέχων μετρητής με τόνο στην είσοδο και τάση μεγαλύτερη από 0.');
-  calOff = db(v) - meter.last.dbrms; store.set('calOff', calOff); showCal(); status('Η βαθμονόμηση αποθηκεύτηκε.');
-};
-$('calClear').onclick = () => { calOff = null; store.set('calOff', null); showCal(); };
+
+// ---------- spectrum analyser ----------
+const sp = { frozen: false, hold: null, smooth: null, peakF: null };
+const spc = $('spec'), sx = spc.getContext('2d');
+$('spFreeze').onclick = () => { sp.frozen = !sp.frozen; $('spFreeze').textContent = sp.frozen ? 'Συνέχεια' : 'Πάγωμα'; };
+$('spReset').onclick = () => { sp.hold = null; };
+function spDraw() {
+  requestAnimationFrame(spDraw);
+  if ($('tab-meter').hidden) return;
+  const w = spc.clientWidth, h = spc.clientHeight, r = devicePixelRatio || 1;
+  if (spc.width !== Math.round(w * r)) { spc.width = Math.round(w * r); spc.height = Math.round(h * r); }
+  sx.setTransform(r, 0, 0, r, 0, 0); sx.clearRect(0, 0, w, h);
+  const L = 34, B = 22, pw = w - L - 6, ph = h - B - 8, fmin = 20, fmax = 20000, dmin = -130, dmax = 0;
+  const X = f => L + Math.log(f / fmin) / Math.log(fmax / fmin) * pw, Y = d => 8 + (1 - (Math.max(dmin, Math.min(dmax, d)) - dmin) / (dmax - dmin)) * ph;
+  sx.fillStyle = 'rgba(88,196,149,.10)'; sx.fillRect(X(300), 8, X(3400) - X(300), ph);
+  sx.font = '11px Inter,sans-serif'; sx.strokeStyle = 'rgba(255,255,255,.08)'; sx.fillStyle = 'rgba(255,255,255,.5)';
+  [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].forEach(f => { sx.beginPath(); sx.moveTo(X(f), 8); sx.lineTo(X(f), 8 + ph); sx.stroke(); const t = f >= 1000 ? f / 1000 + 'k' : String(f); const tw = sx.measureText(t).width; sx.fillText(t, Math.min(w - tw - 2, X(f) - tw / 2), h - 6); });
+  [-20, -40, -60, -80, -100, -120].forEach(d => { sx.beginPath(); sx.moveTo(L, Y(d)); sx.lineTo(L + pw, Y(d)); sx.stroke(); sx.fillText(num(d, 0), 2, Y(d) + 4); });
+  if (!meter.on) { sx.fillStyle = 'rgba(255,255,255,.6)'; sx.font = '15px Inter,sans-serif'; sx.fillText('Ξεκίνα τον μετρητή για να δεις το φάσμα', L + 12, h / 2); return; }
+  const n = meter.an.frequencyBinCount, bin = ctx.sampleRate / meter.an.fftSize;
+  if (!sp.frozen) {
+    const fd = new Float32Array(n); meter.an.getFloatFrequencyData(fd);
+    if (!sp.smooth || sp.smooth.length !== n) sp.smooth = Float32Array.from(fd);
+    let pk = Math.ceil(fmin / bin);
+    for (let k = 1; k < n; k++) { const v = isFinite(fd[k]) ? fd[k] : dmin; sp.smooth[k] = v > sp.smooth[k] ? v : sp.smooth[k] * 0.8 + v * 0.2; if (k * bin > fmin && sp.smooth[k] > sp.smooth[pk]) pk = k; }
+    if ($('spHold').checked) { if (!sp.hold || sp.hold.length !== n) sp.hold = Float32Array.from(sp.smooth); for (let k = 0; k < n; k++) if (sp.smooth[k] > sp.hold[k]) sp.hold[k] = sp.smooth[k]; }
+    sp.peakF = pk * bin; sp.peakD = sp.smooth[pk];
+  }
+  const curve = (arr, col, fill) => {
+    sx.beginPath(); let started = false, lastX = -1;
+    for (let k = 1; k < n; k++) { const f = k * bin; if (f < fmin || f > fmax) continue; const x = X(f);
+      if (x - lastX < 0.7 && k < n - 1) { continue; } lastX = x;
+      const y = Y(arr[k]); started ? sx.lineTo(x, y) : (sx.moveTo(x, y), started = true); }
+    if (fill) { sx.lineTo(L + pw, 8 + ph); sx.lineTo(L, 8 + ph); sx.closePath(); sx.fillStyle = fill; sx.fill(); }
+    else { sx.strokeStyle = col; sx.lineWidth = 1.3; sx.stroke(); }
+  };
+  if ($('spHold').checked && sp.hold) curve(sp.hold, '#e0a21b');
+  curve(sp.smooth, null, 'rgba(88,196,149,.25)'); curve(sp.smooth, '#58c495');
+  if (sp.peakF) $('spInfo').textContent = 'Μέγιστο: ' + Math.round(sp.peakF) + ' Hz, ' + num(sp.peakD) + ' dB' + (sp.frozen ? ' (παγωμένο)' : '');
+}
+requestAnimationFrame(spDraw);
 
 // ---------- record sheet ----------
 const ITEMS = [
   ['serial', 'Σειριακός αριθμός και firmware D220T', 'text'],
   ['phone', 'Κινητό, βήμα έντασης πολυμέσων', 'text'],
   ['mid', 'Μέση θέση έντασης D220T και D220R', 'text'],
-  ['a_peak', 'Α. Κορυφές φωνής ihos στο 100% (dBV)', 'max10'],
-  ['a_unl', 'Α. Έξοδος dongle χωρίς φορτίο (dBV)', 'dbv'],
-  ['a_load', 'Α. Έξοδος dongle με τον πομπό (dBV)', 'dbv'],
+  ['gain', 'Κάρτα ήχου, θέση κέρδους εισόδου', 'text'],
+  ['a_peak', 'Α. Κορυφές φωνής ihos στο 100% (dB)', 'max10'],
+  ['a_unl', 'Α. Έξοδος dongle χωρίς φορτίο (dB)', 'cur'],
+  ['a_load', 'Α. Έξοδος dongle με τον πομπό (dB)', 'cur'],
   ['b_mid', 'Β. Σημείο καθαρής λειτουργίας, πομπός στη μέση (dBFS)', 'curve'],
   ['b_max', 'Β. Σημείο καθαρής λειτουργίας, πομπός στο μέγιστο (dBFS)', 'curve'],
   ['b_agc', 'Β. Ένδειξη AGC ή περιοριστή (ναι ή όχι)', 'agc'],
-  ['c_ref', 'Γ. Ξεναγός αναφοράς, μέση στάθμη (dBV)', 'avg10'],
-  ['d_on', 'Δ. Sidetone ανοιχτό (dBV)', 'dbv'],
-  ['d_off', 'Δ. Sidetone κλειστό (dBV)', 'dbv'],
-  ['e_tone', 'Ε. Ερώτηση, τόνος 1 kHz (dBV)', 'dbv'],
-  ['e_peak', 'Ε. Ερώτηση, κορυφές ομιλίας (dBV)', 'max10'],
-  ['ihos_mean', 'Μέση στάθμη ihos στον δέκτη (dBV)', 'avg10'],
+  ['c_ref', 'Γ. Ξεναγός αναφοράς, μέση στάθμη (dB)', 'avg10'],
+  ['d_on', 'Δ. Sidetone ανοιχτό (dB)', 'cur'],
+  ['d_off', 'Δ. Sidetone κλειστό (dB)', 'cur'],
+  ['e_tone', 'Ε. Ερώτηση, τόνος 1 kHz (dB)', 'cur'],
+  ['e_peak', 'Ε. Ερώτηση, κορυφές ομιλίας (dB)', 'max10'],
+  ['ihos_mean', 'Μέση στάθμη ihos στον δέκτη (dB)', 'avg10'],
 ];
-const LBL = { dbv: 'Από τον μετρητή', max10: 'Μέγιστο 10 s', avg10: 'Μέσος όρος 10 s', curve: 'Από την καμπύλη', agc: 'Από την καμπύλη' };
+const LBL = { cur: 'Από τον μετρητή', max10: 'Μέγιστο 10 s', avg10: 'Μέσος όρος 10 s', curve: 'Από την καμπύλη', agc: 'Από την καμπύλη' };
 let sheets = store.get('sheets', [{}, {}]), curves = store.get('curves', [[], []]);
 const tx = () => +$('txSel').value;
 function renderSheet() {
@@ -234,11 +281,11 @@ $('sheet').addEventListener('input', e => { if (e.target.dataset.k) { sheets[tx(
 $('sheet').addEventListener('click', e => {
   const b = e.target.closest('[data-fill]'); if (!b) return;
   const k = b.dataset.fill, t = b.dataset.t; let v = null;
-  const h = meter.hist.filter(r => r.dbv != null);
-  if (t === 'dbv') { if (meter.last?.dbv == null) return status('Χρειάζεται μετρητής σε λειτουργία και βαθμονόμηση σε dBV.'); v = num(meter.last.dbv); }
+  const h = meter.hist;
+  if (t === 'cur') { if (!meter.last) return status('Ο μετρητής δεν τρέχει.'); v = num(meter.last.dbfs); }
   if (t === 'max10' || t === 'avg10') {
-    if (!h.length) return status('Χρειάζονται μετρήσεις των τελευταίων 10 δευτερολέπτων με βαθμονόμηση σε dBV.');
-    v = t === 'max10' ? num(Math.max(...h.map(r => r.dbv))) : num(10 * Math.log10(h.reduce((a, r) => a + 10 ** (r.dbv / 10), 0) / h.length));
+    if (!h.length) return status('Χρειάζονται μετρήσεις των τελευταίων 10 δευτερολέπτων.');
+    v = t === 'max10' ? num(Math.max(...h.map(r => r.dbfs))) : num(10 * Math.log10(h.reduce((a, r) => a + 10 ** (r.dbfs / 10), 0) / h.length));
   }
   if (t === 'curve' || t === 'agc') { const a = curveVerdict(); if (!a) return status('Ο πίνακας της μέτρησης Β είναι κενός.'); v = t === 'agc' ? (a.agc ? 'ναι' : 'όχι') : (a.clean == null ? '' : num(a.clean, 0)); }
   sheets[tx()][k] = v; store.set('sheets', sheets); renderSheet();
@@ -248,7 +295,7 @@ $('sheetClear').onclick = () => { sheets[tx()] = {}; curves[tx()] = []; store.se
 
 function capture(i) {
   if (!meter.last) return status('Ο μετρητής δεν τρέχει.');
-  const r = meter.last; curves[tx()][i] = { out: r.dbfs, dbv: r.dbv, thd: r.thd };
+  const r = meter.last; curves[tx()][i] = { out: r.dbfs, thd: r.thd };
   store.set('curves', curves); renderCurve();
 }
 function onStep(i) { if ($('autoCap').checked && meter.on) capture(i); }
@@ -273,7 +320,7 @@ function curveVerdict() {
 }
 function renderCurve() {
   const c = curves[tx()];
-  $('curve').innerHTML = LEVELS.map((L, i) => { const r = c[i], p = c[i - 1]; return `<tr><td>${num(L, 0)}</td><td>${r ? num(r.out) : ''}</td><td>${r && r.dbv != null ? num(r.dbv) : ''}</td><td>${r && p ? num(r.out - p.out) : ''}</td><td>${r && r.thd != null ? num(r.thd, 2) : ''}</td><td>${rowState(r, p)}</td></tr>`; }).join('');
+  $('curve').innerHTML = LEVELS.map((L, i) => { const r = c[i], p = c[i - 1]; return `<tr><td>${num(L, 0)}</td><td>${r ? num(r.out) : ''}</td><td>${r && p ? num(r.out - p.out) : ''}</td><td>${r && r.thd != null ? num(r.thd, 2) : ''}</td><td>${rowState(r, p)}</td></tr>`; }).join('');
   const v = curveVerdict();
   $('curveVerdict').textContent = !v ? 'Στη γραμμική περιοχή η έξοδος ανεβαίνει 3 dB σε κάθε βήμα. Σημείο καθαρής λειτουργίας: το τελευταίο βήμα με THD+N κάτω από 1%.'
     : 'Σημείο καθαρής λειτουργίας: ' + (v.clean == null ? '–' : num(v.clean, 0) + ' dBFS') + '. ' + (v.agc ? 'Η έξοδος δείχνει συμπίεση πριν από την παραμόρφωση, πιθανό AGC ή περιοριστής.' : 'Δεν φαίνεται συμπίεση.');
@@ -283,8 +330,8 @@ $('csv').onclick = () => {
   const q = s => '"' + String(s ?? '').replace(/"/g, '""') + '"';
   const lines = [['Πομπός', 'Στοιχείο', 'Τιμή'].map(q).join(';')];
   [0, 1].forEach(t => ITEMS.forEach(([k, l]) => lines.push([t + 1, l, sheets[t][k] ?? ''].map(q).join(';'))));
-  lines.push('', ['Πομπός', 'Στάθμη (dBFS)', 'Έξοδος (dBFS)', 'Έξοδος (dBV)', 'THD+N (%)'].map(q).join(';'));
-  [0, 1].forEach(t => LEVELS.forEach((L, i) => { const r = curves[t][i]; if (r) lines.push([t + 1, L, num(r.out), r.dbv == null ? '' : num(r.dbv), r.thd == null ? '' : num(r.thd, 2)].map(q).join(';')); }));
+  lines.push('', ['Πομπός', 'Στάθμη (dBFS)', 'Έξοδος (dBFS κάρτας)', 'THD+N (%)'].map(q).join(';'));
+  [0, 1].forEach(t => LEVELS.forEach((L, i) => { const r = curves[t][i]; if (r) lines.push([t + 1, L, num(r.out), r.thd == null ? '' : num(r.thd, 2)].map(q).join(';')); }));
   const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'ihos_D220_measurements_' + new Date().toLocaleDateString('sv') + '.csv'; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
@@ -356,14 +403,25 @@ $('gRec').onclick = async () => {
   const dIn = ctx.createMediaStreamDestination(), dOut = ctx.createMediaStreamDestination();
   gate.src.connect(dIn); gate.node.connect(dOut);
   const ext = pick.includes('mp4') ? 'm4a' : 'webm', stamp = new Date().toLocaleTimeString('el').replace(/:/g, '');
+  const take = document.createElement('div'); take.className = 'take'; take.urls = [];
+  take.innerHTML = `<div class="row"><b>${cur.toUpperCase()} · ${new Date().toLocaleTimeString('el')}</b><button class="del">Διαγραφή</button></div><div class="row files"></div>`;
+  take.querySelector('.del').onclick = () => delTake(take);
+  $('gTakes').prepend(take); $('gDelAll').hidden = false;
   const mk = (stream, name) => { const r = new MediaRecorder(stream, { mimeType: pick }), parts = []; r.ondataavailable = e => parts.push(e.data);
-    r.onstop = () => { const url = URL.createObjectURL(new Blob(parts, { type: pick })); const w = document.createElement('span'); w.className = 'row';
-      w.innerHTML = `<audio controls src="${url}"></audio><a href="${url}" download="${name}_${cur}_${stamp}.${ext}">${name === 'before' ? 'Πριν' : 'Μετά'} (${cur})</a>`; $('gTakes').prepend(w); }; r.start(); return r; };
+    r.onstop = () => { const url = URL.createObjectURL(new Blob(parts, { type: pick })); take.urls.push(url); const w = document.createElement('span'); w.className = 'row';
+      w.innerHTML = `<span>${name === 'before' ? 'Πριν' : 'Μετά'}</span><audio controls src="${url}"></audio><a href="${url}" download="${name}_${cur}_${stamp}.${ext}">Λήψη</a>`;
+      take.querySelector('.files').append(w); }; r.start(); return r; };
   recs = [mk(dIn.stream, 'before'), mk(dOut.stream, 'after')];
   recs[1].addEventListener('stop', () => { gate.src?.disconnect(dIn); gate.node.disconnect(dOut); recs = null; $('gRec').textContent = 'Ηχογράφηση πριν και μετά'; $('gRecInfo').textContent = 'Η ηχογράφηση ολοκληρώθηκε.'; });
   $('gRec').textContent = 'Τέλος ηχογράφησης'; $('gRecInfo').textContent = 'Ηχογραφεί…';
 };
 
+function delTake(t) {
+  t.querySelectorAll('audio').forEach(a => a.pause());
+  t.urls.forEach(u => URL.revokeObjectURL(u)); t.remove();
+  if (!$('gTakes').children.length) $('gDelAll').hidden = true;
+}
+$('gDelAll').onclick = () => { [...$('gTakes').children].forEach(t => { if (!(recs && t === $('gTakes').firstElementChild)) delTake(t); }); };
 function gMeter(d) {
   gate.hist.push(d); if (gate.hist.length > 1000) gate.hist.shift();
   $('gFloor').textContent = num(d.floor) + ' dB'; $('gThr').textContent = num(d.thr) + ' dB';
@@ -387,5 +445,6 @@ const draw = () => {
 };
 requestAnimationFrame(draw);
 
+if (navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent))) $('mobileWarn').hidden = false;
 if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) status('Το μικρόφωνο και η είσοδος δουλεύουν μόνο όταν η εφαρμογή φιλοξενείται με https ή ανοίγει από localhost.');
 }
