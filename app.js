@@ -263,14 +263,13 @@ const ITEMS = [
   ['b_mid', 'Β. Σημείο καθαρής λειτουργίας, πομπός στη μέση (dBFS)', 'curve'],
   ['b_max', 'Β. Σημείο καθαρής λειτουργίας, πομπός στο μέγιστο (dBFS)', 'curve'],
   ['b_agc', 'Β. Ένδειξη AGC ή περιοριστή (ναι ή όχι)', 'agc'],
-  ['c_ref', 'Γ. Ξεναγός αναφοράς, μέση στάθμη (dB)', 'avg10'],
-  ['d_on', 'Δ. Sidetone ανοιχτό (dB)', 'cur'],
-  ['d_off', 'Δ. Sidetone κλειστό (dB)', 'cur'],
-  ['e_tone', 'Ε. Ερώτηση, τόνος 1 kHz (dB)', 'cur'],
-  ['e_peak', 'Ε. Ερώτηση, κορυφές ομιλίας (dB)', 'max10'],
+  ['target', 'Στόχος: μέση στάθμη φωνής (dBFS)', 'target'],
+  ['c_side', 'Γ. Sidetone κλειστό, επιστροφή (dB)', 'cur'],
+  ['d_tone', 'Δ. Ερώτηση, τόνος 1 kHz (dB)', 'cur'],
+  ['d_peak', 'Δ. Ερώτηση, κορυφές ομιλίας (dB)', 'max10'],
   ['ihos_mean', 'Μέση στάθμη ihos στον δέκτη (dB)', 'avg10'],
 ];
-const LBL = { cur: 'Από τον μετρητή', max10: 'Μέγιστο 10 s', avg10: 'Μέσος όρος 10 s', curve: 'Από την καμπύλη', agc: 'Από την καμπύλη' };
+const LBL = { cur: 'Από τον μετρητή', max10: 'Μέγιστο 10 s', avg10: 'Μέσος όρος 10 s', curve: 'Από την καμπύλη', target: 'Από την καμπύλη', agc: 'Από την καμπύλη' };
 let sheets = store.get('sheets', [{}, {}]), curves = store.get('curves', [[], []]);
 const tx = () => +$('txSel').value;
 function renderSheet() {
@@ -287,7 +286,7 @@ $('sheet').addEventListener('click', e => {
     if (!h.length) return status('Χρειάζονται μετρήσεις των τελευταίων 10 δευτερολέπτων.');
     v = t === 'max10' ? num(Math.max(...h.map(r => r.dbfs))) : num(10 * Math.log10(h.reduce((a, r) => a + 10 ** (r.dbfs / 10), 0) / h.length));
   }
-  if (t === 'curve' || t === 'agc') { const a = curveVerdict(); if (!a) return status('Ο πίνακας της μέτρησης Β είναι κενός.'); v = t === 'agc' ? (a.agc ? 'ναι' : 'όχι') : (a.clean == null ? '' : num(a.clean, 0)); }
+  if (t === 'curve' || t === 'agc' || t === 'target') { const a = curveVerdict(); if (!a) return status('Ο πίνακας της μέτρησης Β είναι κενός.'); v = t === 'agc' ? (a.agc ? 'ναι' : 'όχι') : (a.clean == null ? '' : num(t === 'target' ? a.clean - 18 : a.clean, 0)); }
   sheets[tx()][k] = v; store.set('sheets', sheets); renderSheet();
 });
 $('txSel').onchange = () => { renderSheet(); renderCurve(); };
@@ -323,7 +322,7 @@ function renderCurve() {
   $('curve').innerHTML = LEVELS.map((L, i) => { const r = c[i], p = c[i - 1]; return `<tr><td>${num(L, 0)}</td><td>${r ? num(r.out) : ''}</td><td>${r && p ? num(r.out - p.out) : ''}</td><td>${r && r.thd != null ? num(r.thd, 2) : ''}</td><td>${rowState(r, p)}</td></tr>`; }).join('');
   const v = curveVerdict();
   $('curveVerdict').textContent = !v ? 'Στη γραμμική περιοχή η έξοδος ανεβαίνει 3 dB σε κάθε βήμα. Σημείο καθαρής λειτουργίας: το τελευταίο βήμα με THD+N κάτω από 1%.'
-    : 'Σημείο καθαρής λειτουργίας: ' + (v.clean == null ? '–' : num(v.clean, 0) + ' dBFS') + '. ' + (v.agc ? 'Η έξοδος δείχνει συμπίεση πριν από την παραμόρφωση, πιθανό AGC ή περιοριστής.' : 'Δεν φαίνεται συμπίεση.');
+    : 'Σημείο καθαρής λειτουργίας: ' + (v.clean == null ? '–' : num(v.clean, 0) + ' dBFS. Στόχος φωνής ihos: μέση στάθμη ' + num(v.clean - 18, 0) + ' dBFS, κορυφές ' + num(v.clean - 6, 0) + ' dBFS') + '. ' + (v.agc ? 'Η έξοδος δείχνει συμπίεση πριν από την παραμόρφωση, πιθανό AGC ή περιοριστής.' : 'Δεν φαίνεται συμπίεση.');
 }
 renderSheet(); renderCurve();
 $('csv').onclick = () => {
