@@ -42,7 +42,7 @@ nav button[aria-selected=true]{background:var(--bg);color:var(--ink)}
 <header>
   <div class="wrap">
     <div>
-      <h1>ihos audio lab</h1>
+      <h1>ihos audio lab <span id="verHead" style="font-size:16px;font-family:Inter;font-weight:500;color:#cfe3d8;vertical-align:middle"></span></h1>
       <p>Πάγκος δοκιμών για την ομάδα ανάπτυξης: τόνοι αναφοράς, μετρήσεις στάθμης στους πομπούς Digital 220 και ρύθμιση του noise gate.</p>
     </div>
     <div class="dev">
@@ -52,9 +52,9 @@ nav button[aria-selected=true]{background:var(--bg);color:var(--ink)}
     </div>
   </div>
   <div class="wrap"><nav role="tablist">
-    <button role="tab" data-tab="gen" aria-selected="true">Γεννήτρια τόνων</button>
+    <button role="tab" data-tab="gate" aria-selected="true">Noise gate test</button>
+    <button role="tab" data-tab="gen" aria-selected="false">Γεννήτρια τόνων</button>
     <button role="tab" data-tab="meter" aria-selected="false">Μετρητής και καταγραφή</button>
-    <button role="tab" data-tab="gate" aria-selected="false">Noise gate</button>
   </nav></div>
 </header>
 
@@ -101,7 +101,7 @@ canvas{width:100%;height:200px;display:block;border-radius:12px;background:#0a12
 <p class="warn" id="mobileWarn" hidden style="background:light-dark(#fff4dc,#3a2c0c);border-radius:12px;padding:12px 14px;margin:0 0 18px">Η εφαρμογή δοκιμών προορίζεται για υπολογιστή με Chrome ή Edge. Σε κινητό ή tablet η επιλογή συσκευών ήχου και οι μετρήσεις δεν είναι αξιόπιστες.</p>
 
 <!-- GENERATOR -->
-<section role="tabpanel" id="tab-gen">
+<section role="tabpanel" id="tab-gen" hidden>
   <div class="cols">
     <div class="box">
       <h2>Τόνος</h2>
@@ -172,8 +172,6 @@ canvas{width:100%;height:200px;display:block;border-radius:12px;background:#0a12
       </div>
       <p class="note">Η είσοδος ανοίγει χωρίς ακύρωση ηχούς, καταστολή θορύβου ή αυτόματο κέρδος. Οι τιμές είναι μέσος όρος περίπου 0,34 δευτερολέπτων. Ένα ημίτονο στα −20 dBFS διαβάζεται −20 dBFS. Οι τιμές είναι ενδείξεις της κάρτας ήχου, οπότε το κέρδος εισόδου της μένει σταθερό σε όλη τη σειρά μετρήσεων.</p>
       <p class="warn" id="mWarn" hidden></p>
-    </div>
-
       <p class="note" id="calInfo">Χωρίς βαθμονόμηση: εμφανίζονται μόνο τιμές dBFS.</p>
     </div>
   </div>
@@ -220,63 +218,128 @@ canvas{width:100%;height:200px;display:block;border-radius:12px;background:#0a12
 </section>
 
 <!-- GATE -->
-<section role="tabpanel" id="tab-gate" hidden>
-  <div class="cols">
-    <div class="box">
-      <h2>Πηγή</h2>
-      <div class="row">
-        <button class="primary" id="gMic">Μικρόφωνο</button>
-        <label class="row" style="gap:8px"><input type="checkbox" id="gMon" style="width:22px;min-height:22px"> Έξοδος του gate στην επιλεγμένη έξοδο</label>
-      </div>
-      <div class="row" style="margin-top:12px">
-        <label class="f">Ηχογράφηση από αρχείο<input type="file" id="gFile" accept="audio/*"></label>
-        <button id="gPlay" disabled style="align-self:end">Αναπαραγωγή</button>
-      </div>
-      <p class="note">Για δοκιμή στον Digital 220: είσοδος το μικρόφωνο ή η κάρτα ήχου, έξοδος το dongle που τροφοδοτεί τον D220T, και ακρόαση από δέκτη D220R. Αν η έξοδος είναι ηχεία, άφησέ την κλειστή για να μη γίνει μικροφωνισμός.</p>
-      <h3>Σύγκριση</h3>
-      <span class="seg"><button id="gA" aria-pressed="false">Χωρίς gate</button><button id="gB" aria-pressed="true">Με gate</button></span>
-      <h3>Καταγραφή δοκιμής</h3>
-      <div class="row">
-        <button id="gRec">Ηχογράφηση πριν και μετά</button>
-        <span class="mute" id="gRecInfo">Γράφει ταυτόχρονα το σήμα πριν και μετά το gate.</span>
-      </div>
-      <div id="gTakes" style="margin-top:10px"></div>
-      <button id="gDelAll" hidden style="margin-top:8px">Διαγραφή όλων</button>
-      <p class="note">Οι ηχογραφήσεις μένουν μόνο σε αυτή τη σελίδα και χάνονται με ανανέωση. Ό,τι θέλεις να κρατήσεις, κατέβασέ το με «Λήψη».</p>
+<style>
+.chain{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-top:6px}
+.node{position:relative;background:light-dark(#f3f6f3,#0f1b16);border:1px solid var(--line);border-radius:14px;padding:12px;display:grid;gap:6px;align-content:start}
+.node:not(:last-child)::after{content:"";position:absolute;right:-9px;top:50%;width:8px;height:2px;background:var(--mint)}
+.node .k{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mute)}
+.node b{font-family:"Inter Tight";font-weight:500;font-size:18px;line-height:1.2}
+.node select{min-height:36px;font-size:13px;padding:0 8px;width:100%}
+.node.dsp{background:var(--panel);color:#eef6f1;border-color:var(--panel)}
+.node.dsp .k{color:#b7c9bf}
+.state{display:inline-block;border-radius:8px;padding:2px 10px;font-weight:600;font-size:15px;background:#3a4741;color:#cfe3d8}
+.state.open{background:var(--mint);color:#06140d}
+.state.byp{background:var(--amber);color:#1d1400}
+.mini{height:8px;background:light-dark(#dfe5e0,#2b3a33);border-radius:4px;overflow:hidden;position:relative}
+.mini i{position:absolute;inset:0 auto 0 0;width:0;background:linear-gradient(90deg,#58c495 0 70%,#e0a21b 85%,#d4483b)}
+.transport{margin-top:16px;gap:12px}
+.ver{font-size:13px;color:var(--mute);border:1px solid var(--line);border-radius:999px;padding:2px 10px}
+ol.proc{margin:0;padding-left:0;list-style:none;counter-reset:s;display:grid;gap:6px}
+ol.proc li{counter-increment:s;display:grid;grid-template-columns:28px 34px 1fr;gap:8px;align-items:start;padding:6px 0;border-bottom:1px solid var(--line)}
+ol.proc li::before{content:counter(s);font-family:"Inter Tight";font-size:18px;color:var(--mint);text-align:right}
+ol.proc input{width:22px;min-height:22px;margin-top:2px}
+ol.proc li.done span{color:var(--mute);text-decoration:line-through}
+.scope{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px;margin-top:12px}
+.sw{display:inline-block;width:12px;height:4px;border-radius:2px;margin:0 6px 2px 10px;vertical-align:middle}
+.sw:first-child{margin-left:0}
+@media(max-width:900px){.scope{grid-template-columns:1fr}}
+.phase{font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);margin:14px 0 4px}
+#gRes td input,#gRes td select{min-height:34px;font-size:14px;padding:0 6px}
+#gRes tr.sel{background:light-dark(#eaf4ee,#1c3329)}
+@media(max-width:900px){.chain{grid-template-columns:repeat(2,minmax(0,1fr))}.node::after{display:none}}
+</style>
+<section role="tabpanel" id="tab-gate" hidden lang="en">
+  <div class="box">
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">ihos noise gate test</h2><span class="ver" id="verTag"></span></div>
+    <div class="chain" style="margin-top:14px">
+      <div class="node"><span class="k">1 · Guide mic</span><b>ihos headset</b><span class="mute">Into the sound card input</span></div>
+      <div class="node"><span class="k">2 · Sound card in</span><select id="gIn" aria-label="Input device"></select><div class="mini"><i id="gInBar"></i></div><span class="mute">Peak <b id="gInPk" style="font-size:15px">–</b></span></div>
+      <div class="node dsp"><span class="k">3 · ihos gate</span><span><span class="state" id="gState">IDLE</span></span><span style="font-size:14px">Gain reduction <b id="gGr" style="font-size:15px">–</b></span><span style="font-size:14px">Preset <b id="gPreTag" style="font-size:15px">Mid</b></span></div>
+      <div class="node"><span class="k">4 · Sound card out</span><select id="gOut" aria-label="Output device"></select><div class="mini"><i id="gOutBar"></i></div><span class="mute">Peak <b id="gOutPk" style="font-size:15px">–</b></span></div>
+      <div class="node"><span class="k">5 · Transmitter</span><b>D220T</b><span class="mute">Mic input, mid volume, sidetone off</span></div>
+      <div class="node"><span class="k">6 · Receiver</span><b>D220R</b><span class="mute">Same channel, mid volume</span></div>
     </div>
+    <div class="row transport">
+      <button class="primary" id="gStart">Start input</button>
+      <span class="seg" id="gMode"><button data-m="on" aria-pressed="true">Gate ON</button><button data-m="bypass" aria-pressed="false">Bypass</button></span>
+      <label class="row" style="gap:8px"><input type="checkbox" id="gSend" checked style="width:22px;min-height:22px"> Send to output</label>
+      <button id="gRec">Record before / after</button>
+      <span class="mute" id="gRecInfo"></span>
+    </div>
+    <div class="row" style="margin-top:12px;gap:12px">
+      <span class="mute">Source</span>
+      <span class="seg" id="gSrc"><button data-s="live" aria-pressed="true">Live input</button><button data-s="file" aria-pressed="false">Audio file</button></span>
+      <span id="gFileWrap" hidden class="row" style="gap:10px"><input type="file" id="gFile" accept="audio/*" aria-label="Audio file"><button id="gPlay" disabled>Play</button></span>
+    </div>
+    <p class="warn" id="gFb">Monitor the receiver with closed headphones or from another room. Open speakers near the mic will feed back.</p>
+  </div>
 
-    <div class="box">
-      <h2>Ρυθμίσεις</h2>
-      <span class="seg" id="gPre"><button data-p="low" aria-pressed="false">Low</button><button data-p="mid" aria-pressed="true">Mid</button><button data-p="high" aria-pressed="false">High</button></span>
-      <div class="cols" style="gap:12px;margin-top:14px">
-        <label class="f">Κατώφλι πάνω από τον θόρυβο (dB)<input type="number" id="pThr" step="1" min="2" max="30"></label>
-        <label class="f">Hold (ms)<input type="number" id="pHold" step="10" min="0" max="2000"></label>
-        <label class="f">Κλείσιμο (ms)<input type="number" id="pRel" step="10" min="10" max="1000"></label>
-      </div>
-      <div class="row" style="margin-top:10px">
-        <button id="pReset">Επαναφορά προεπιλογών</button>
-        <button id="pCopy">Αντιγραφή τιμών</button>
-      </div>
-      <p class="note" id="pInfo">Οι αλλαγές ισχύουν αμέσως και μένουν σε αυτόν τον browser. Με το «Αντιγραφή τιμών» τις περνάς στο ihos.</p>
+  <div class="box">
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">Gate scope</h2><span class="mute">Live, last 8 seconds</span></div>
+    <div class="scope">
+      <div><canvas id="gCv" style="height:300px" aria-label="Input and output level over time with threshold and gate state"></canvas>
+        <p class="note"><span class="sw" style="background:#7c8a83"></span>Input (before gate) <span class="sw" style="background:#58c495"></span>Output (after gate) <span class="sw" style="background:#fff;outline:1px solid #8a968f"></span>Threshold <span class="sw" style="background:#e0a21b"></span>Noise floor <span class="sw" style="background:#2f6b52"></span>Gate open</p></div>
+      <div><canvas id="gTf" style="height:300px" aria-label="Gate response: output level for each input level"></canvas>
+        <p class="note">Response curve: output level for each input level. Solid line opens, dashed line closes (hysteresis). The dot is the live signal.</p></div>
+    </div>
+    <div class="kpi" style="margin-top:10px">
+      <div><span>Noise floor</span><b id="gFloor">–</b></div>
+      <div><span>Open threshold</span><b id="gThr">–</b></div>
+      <div><span>Input level</span><b id="gLvl">–</b></div>
+      <div><span>Open time</span><b id="gOpen">–</b></div>
+      <div><span>Opens</span><b id="gCnt">0</b></div>
     </div>
   </div>
 
   <div class="box">
-    <h2>Συμπεριφορά του gate</h2>
-    <canvas id="gCv"></canvas>
-    <p class="note">Πράσινο: στάθμη στη ζώνη ομιλίας. Λευκό: κατώφλι. Πορτοκαλί: εκτίμηση θορύβου χώρου. Σκούρο πράσινο φόντο: gate ανοιχτό.</p>
-    <div class="kpi" style="margin-top:10px">
-      <div><span>Θόρυβος χώρου</span><b id="gFloor">–</b></div>
-      <div><span>Κατώφλι</span><b id="gThr">–</b></div>
-      <div><span>Χρόνος ανοιχτό</span><b id="gOpen">–</b></div>
-      <div><span>Ανοίγματα</span><b id="gCnt">0</b></div>
+      <h2>Settings</h2>
+      <span class="seg" id="gPre"><button data-p="low" aria-pressed="false">Low</button><button data-p="mid" aria-pressed="true">Mid</button><button data-p="high" aria-pressed="false">High</button></span>
+      <div class="cols" style="gap:12px;margin-top:14px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+        <label class="f">Threshold (dB)<input type="number" id="pThr" step="1" min="2" max="30"></label>
+        <label class="f">Hold (ms)<input type="number" id="pHold" step="10" min="0" max="2000"></label>
+        <label class="f">Attack (ms)<input type="number" id="pAtt" step="0.5" min="0.5" max="50"></label>
+        <label class="f">Release (ms)<input type="number" id="pRel" step="10" min="10" max="1000"></label>
+        <label class="f">Range (dB)<input type="number" id="pRange" step="1" min="6" max="80"></label>
+        <label class="f">Output trim (dB)<input type="number" id="pTrim" step="0.5" min="-24" max="12"></label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="pReset">Reset presets</button>
+        <button id="pCopy">Copy values</button>
+      </div>
+      <p class="note" id="pInfo">Changes apply instantly and are saved in this browser. Threshold is set in dB above the measured noise floor. Output trim applies to all presets. Fixed: sidechain band 150 Hz to 4 kHz, lookahead 5 ms, hysteresis 4 dB.</p>
+  </div>
+
+  <div class="box" lang="el">
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">Test procedure</h2><button id="procReset">Clear ticks</button></div>
+    <p class="note" style="margin-top:6px">Η διαδικασία για την ομάδα ανάπτυξης. Τσέκαρε κάθε βήμα όταν ολοκληρωθεί. Τα αποτελέσματα μπαίνουν στον πίνακα Results.</p>
+    <div id="procList"></div>
+  </div>
+
+  <div class="box">
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">Results</h2>
+      <div class="row"><button id="resCsv">Export CSV</button><button id="resClear">New sheet</button></div></div>
+    <div class="row" style="margin-top:12px;gap:12px">
+      <label class="f">Environment<select id="gEnv"></select></label>
+      <button class="primary" id="tNoise" style="align-self:end">Run 60 s noise test</button>
+      <button class="primary" id="tSpeech" style="align-self:end">Run 60 s speech test</button>
+      <span class="mute" id="tInfo" style="align-self:end">The row for the selected environment and preset is filled in automatically.</span>
     </div>
+    <div class="prog" style="margin-top:10px"><i id="tProg"></i></div>
+    <div class="scroll" style="margin-top:10px"><table>
+      <thead><tr><th>Environment</th><th>Preset</th><th>Noise floor (dB)</th><th>False opens / min</th><th>Input peak (dBFS)</th><th>Open time (speech)</th><th>Clipped word starts</th><th>Mid-sentence closes</th><th>Result</th><th>Notes</th></tr></thead>
+      <tbody id="gRes"></tbody>
+    </table></div>
+    <p class="note">Pass criteria: no clipped word starts, no closes inside a sentence, at most 1 false open per minute on High, soft speech never cut on Low.</p>
+    <h3>Recordings</h3>
+    <div id="gTakes"></div>
+    <button id="gDelAll" hidden style="margin-top:8px">Delete all</button>
+    <p class="note">Recordings stay on this page only and are lost on reload. Use Download to keep them. File names carry environment and preset.</p>
   </div>
 </section>
 
 <p class="mute" id="status" role="status" style="margin-top:20px"></p>
 </div></main>
 
-<script src="app.js"></script>
+<script src="app.js?v=1.1.0"></script>
 </body>
 </html>

@@ -1,18 +1,18 @@
-// ihos noise gate, stage 1: level gate with adaptive threshold (minimum statistics)
+// ihos audio lab v1.1.0 · ihos noise gate, stage 1: level gate with adaptive threshold (minimum statistics)
 class Gate extends AudioWorkletProcessor {
   constructor(o) {
     super();
     const p = o.processorOptions || {};
-    this.thr = p.thr ?? 10; this.hold = p.hold ?? 450; this.on = p.on ?? true; this.relMs = p.rel ?? 80;
+    this.thr = p.thr ?? 10; this.hold = p.hold ?? 450; this.on = p.on ?? true; this.relMs = p.rel ?? 80; this.trim = Math.pow(10, (p.trim ?? 0) / 20);
     const fs = sampleRate; this.fs = fs;
     this.la = Math.round(0.005 * fs); this.buf = [new Float32Array(this.la + 1), new Float32Array(this.la + 1)]; this.w = 0;
     this.env = 1e-9; this.ea = 1 - Math.exp(-1 / (0.010 * fs));
     this.floor = -60; this.bmin = 0; this.mins = new Float32Array(Math.round(1.5 * fs / 128)).fill(-60); this.mi = 0; this.open = false; this.holdLeft = 0; this.g = 1;
-    this.att = 1 - Math.exp(-1 / (0.002 * fs)); this.rel = 1 - Math.exp(-1 / (this.relMs / 1000 * fs));
-    this.range = Math.pow(10, -60 / 20);
+    this.att = 1 - Math.exp(-1 / ((p.att ?? 2) / 1000 * fs)); this.rel = 1 - Math.exp(-1 / (this.relMs / 1000 * fs));
+    this.range = Math.pow(10, -(p.range ?? 60) / 20); this.inPk = 0; this.outPk = 0;
     this.hp = this.bq('hp', 150); this.lp = this.bq('lp', 4000);
     this.n = 0; this.openSamples = 0; this.total = 0; this.opens = 0; this.peak = -120; this.minG = 1;
-    this.port.onmessage = e => { const d = e.data; if (d.thr != null) this.thr = d.thr; if (d.hold != null) this.hold = d.hold; if (d.on != null) this.on = d.on; if (d.rel != null) { this.relMs = d.rel; this.rel = 1 - Math.exp(-1 / (d.rel / 1000 * this.fs)); } if (d.reset) { this.openSamples = 0; this.total = 0; this.opens = 0; } };
+    this.port.onmessage = e => { const d = e.data; if (d.thr != null) this.thr = d.thr; if (d.hold != null) this.hold = d.hold; if (d.on != null) this.on = d.on; if (d.rel != null) { this.relMs = d.rel; this.rel = 1 - Math.exp(-1 / (d.rel / 1000 * this.fs)); } if (d.att != null) this.att = 1 - Math.exp(-1 / (Math.max(0.1, d.att) / 1000 * this.fs)); if (d.range != null) this.range = Math.pow(10, -d.range / 20); if (d.trim != null) this.trim = Math.pow(10, d.trim / 20); if (d.reset) { this.openSamples = 0; this.total = 0; this.opens = 0; } };
   }
   bq(t, f) {
     const w = 2 * Math.PI * f / this.fs, c = Math.cos(w), s = Math.sin(w) / (2 * Math.SQRT1_2), a0 = 1 + s;
@@ -46,7 +46,8 @@ class Gate extends AudioWorkletProcessor {
         const src = inp[Math.min(c, inp.length - 1)];
         const bf = this.buf[Math.min(c, 1)];
         if (c < 2) bf[this.w] = src[i];
-        out[c][i] = bf[r] * this.g;
+        const y = bf[r] * this.g * this.trim; out[c][i] = y;
+        if (c === 0) { const a = Math.abs(src[i]), b = Math.abs(y); if (a > this.inPk) this.inPk = a; if (b > this.outPk) this.outPk = b; }
       }
       this.w = r;
       if (this.open) this.openSamples++;
@@ -58,8 +59,8 @@ class Gate extends AudioWorkletProcessor {
     this.floor += (Math.max(-90, Math.min(-25, mn + 3)) - this.floor) * 0.05;
     if (++this.n >= 3) {
       this.n = 0;
-      this.port.postMessage({ lvl: this.peak, floor: this.floor, thr: this.floor + this.thr, open: this.open, g: 20 * Math.log10(this.minG + 1e-9), openPct: this.total ? this.openSamples / this.total : 0, opens: this.opens });
-      this.peak = -120; this.minG = 1;
+      this.port.postMessage({ lvl: this.peak, floor: this.floor, thr: this.floor + this.thr, open: this.open, g: 20 * Math.log10(this.minG + 1e-9), openPct: this.total ? this.openSamples / this.total : 0, opens: this.opens, inPk: 20 * Math.log10(this.inPk + 1e-9), outPk: 20 * Math.log10(this.outPk + 1e-9), gr: 20 * Math.log10(this.g + 1e-9) });
+      this.peak = -120; this.minG = 1; this.inPk = 0; this.outPk = 0;
     }
     return true;
   }
